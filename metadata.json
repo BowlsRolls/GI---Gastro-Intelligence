@@ -1,0 +1,10 @@
+{
+  "name": "GI ToolBox",
+  "description": "Modulare Gastronomie-Werkzeuge: Inventur-Generator, TYW (Track Your Waste), Beleg-Scan und gemeinsamer Artikelstamm.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
