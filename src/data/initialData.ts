@@ -3,7 +3,6 @@ import {
   StockBooking, 
   UnitConversionRule, 
   InventorySession, 
-  WasteRecord, 
   ScannedDocument, 
   FreeQuotas, 
   BusinessSettings,
@@ -543,22 +542,6 @@ export const INITIAL_FREE_QUOTAS: FreeQuotas = {
   isPremiumActive: false,
   history: []
 };
-
-export const INITIAL_WASTE_RECORDS: WasteRecord[] = [
-  {
-    id: 'waste-demo-01',
-    timestamp: '2026-09-18T14:30:00.000Z',
-    wasteType: 'rohabfall',
-    itemId: 'art-avocado-02',
-    itemName: 'Avocado Hass (essreif)',
-    amount: 0.5,
-    unit: 'kg',
-    reason: 'Überreif / Braune Druckstellen',
-    operator: 'Sarah Weber (Schichtleitung)',
-    stockBookingStatus: 'verbucht',
-    notes: '2 Stück verdorben bei Schnittprüfung'
-  }
-];
 
 export const INITIAL_INVENTORIES: InventorySession[] = [
   {

@@ -5,14 +5,13 @@ import {
   Check,
   AlertCircle,
   X,
-  RefreshCw,
   Layers,
   Package,
   Clipboard,
   Trash2,
 } from 'lucide-react';
 
-export type ImportCategory = 'items' | 'waste' | 'inventory_counts';
+export type ImportCategory = 'items' | 'inventory_counts';
 
 interface UniversalImportModalProps {
   isOpen: boolean;
@@ -27,7 +26,7 @@ export const UniversalImportModal: React.FC<UniversalImportModalProps> = ({
   defaultCategory = 'items',
   inventoryId,
 }) => {
-  const { importItemsFromCsv, importWasteFromCsv, importInventoryCountsFromCsv, inventories } = useApp();
+  const { importItemsFromCsv, importInventoryCountsFromCsv, inventories } = useApp();
 
   const [category, setCategory] = useState<ImportCategory>(defaultCategory);
   const [selectedInventoryId, setSelectedInventoryId] = useState<string>(inventoryId || inventories[0]?.id || '');
@@ -45,12 +44,6 @@ Sushi-Reis Shinode;Trockenware;Trockenlager;kg;50.0;2.80;rohware;Transgourmet
 Salatgurken Kl. I;Gemüse & Obst;Kühlhaus 1;Stück;24;0.85;rohware;EDEKA Foodservice
 Avocado Hass;Gemüse & Obst;Kühlhaus 1;kg;15.0;6.90;rohware;EDEKA Foodservice
 Bio Salatbox 1000ml Kraft;Verpackung;Trockenlager;Stück;250;0.34;verbrauchsmaterial;Metro Deutschland`,
-
-    waste: `Artikel;Menge;Einheit;Grund;Art
-Salatgurken Kl. I;3;Stück;Druckstellen / matschig;rohabfall
-Avocado Hass;1.5;kg;Überreif / braune Stellen;rohabfall
-Sushi-Reis Shinode;2.2;kg;Schichtrest nach 4h Standzeit;rohabfall
-Lachs Avocado Bowl;2;Portion;Nicht abgeholte Vorbestellung;fertigabfall`,
 
     inventory_counts: `Artikel;Gezählt
 Lachsfilet Fresh Superior;11.8
@@ -89,8 +82,6 @@ Kikkoman Sojasauce;8.0`,
 
       if (category === 'items') {
         res = importItemsFromCsv(inputText);
-      } else if (category === 'waste') {
-        res = importWasteFromCsv(inputText);
       } else {
         const invId = selectedInventoryId || inventoryId || inventories[0]?.id || '';
         res = importInventoryCountsFromCsv(invId, inputText);
@@ -141,7 +132,7 @@ Kikkoman Sojasauce;8.0`,
             <label className="block text-xs font-semibold text-[rgba(242,239,235,0.75)] mb-2">
               Was möchten Sie importieren?
             </label>
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() => {
@@ -161,22 +152,6 @@ Kikkoman Sojasauce;8.0`,
               <button
                 type="button"
                 onClick={() => {
-                  setCategory('waste');
-                  setResult(null);
-                }}
-                className={`flex flex-col items-center gap-1.5 rounded-[4px] border p-3 text-xs font-bold transition-colors cursor-pointer ${
-                  category === 'waste'
-                    ? 'border-[#10b981] bg-[#10b981]/15 text-[#10b981]'
-                    : 'border-[rgba(242,239,235,0.12)] bg-[#111113] text-[rgba(242,239,235,0.65)] hover:text-[#f2efeb]'
-                }`}
-              >
-                <RefreshCw className="h-4 w-4" />
-                <span>2. TYW Bruch/Verderb</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
                   setCategory('inventory_counts');
                   setResult(null);
                 }}
@@ -187,7 +162,7 @@ Kikkoman Sojasauce;8.0`,
                 }`}
               >
                 <Layers className="h-4 w-4" />
-                <span>3. Inventur Zählwerte</span>
+                <span>2. Inventur Zählwerte</span>
               </button>
             </div>
           </div>

@@ -58,7 +58,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } else if (err?.code === 'auth/popup-blocked') {
         setAuthError('Pop-up wurde blockiert. Bitte Pop-ups für diese Seite zulassen.');
       } else {
-        setAuthError('Anmeldung fehlgeschlagen. Bitte erneut versuchen.');
+        setAuthError(`Anmeldung fehlgeschlagen (${err?.code || 'unbekannt'}). Bitte erneut versuchen.`);
       }
     }
   }, []);

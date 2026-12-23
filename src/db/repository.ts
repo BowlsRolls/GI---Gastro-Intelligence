@@ -5,7 +5,6 @@ import {
   masterItems,
   stockBookings,
   inventories,
-  wasteRecords,
   scannedDocuments,
   haccpTemplates,
   haccpLogs,
@@ -17,7 +16,6 @@ import {
   MasterItem,
   StockBooking,
   InventorySession,
-  WasteRecord,
   ScannedDocument,
   FreeQuotas,
   HaccpChecklistTemplate,
@@ -30,7 +28,6 @@ import {
   INITIAL_ITEMS,
   INITIAL_BOOKINGS,
   INITIAL_INVENTORIES,
-  INITIAL_WASTE_RECORDS,
   INITIAL_DOCUMENTS,
   INITIAL_FREE_QUOTAS,
   INITIAL_HACCP_TEMPLATES,
@@ -45,7 +42,6 @@ export interface WorkspaceSnapshot {
   items: MasterItem[];
   bookings: StockBooking[];
   inventories: InventorySession[];
-  wasteRecords: WasteRecord[];
   documents: ScannedDocument[];
   haccpTemplates: HaccpChecklistTemplate[];
   haccpLogs: HaccpLogEntry[];
@@ -113,26 +109,6 @@ async function seedUserWorkspaceTx(tx: Parameters<Parameters<typeof db.transacti
         status: inv.status,
         data: inv,
         createdAt: inv.createdAt,
-      }))
-    );
-  }
-
-  if (INITIAL_WASTE_RECORDS.length > 0) {
-    await tx.insert(wasteRecords).values(
-      INITIAL_WASTE_RECORDS.map((w) => ({
-        userId,
-        externalId: w.id,
-        wasteType: w.wasteType,
-        itemId: w.itemId,
-        itemName: w.itemName,
-        amount: w.amount,
-        unit: w.unit,
-        reason: w.reason,
-        operator: w.operator,
-        shiftTime: w.shiftTime || null,
-        stockBookingStatus: w.stockBookingStatus,
-        notes: w.notes || null,
-        timestamp: w.timestamp,
       }))
     );
   }
@@ -215,7 +191,6 @@ export async function loadOrSeedWorkspace(userId: number): Promise<WorkspaceSnap
       itemRows,
       bookingRows,
       inventoryRows,
-      wasteRows,
       docRows,
       tplRows,
       logRows,
@@ -224,7 +199,6 @@ export async function loadOrSeedWorkspace(userId: number): Promise<WorkspaceSnap
       db.select().from(masterItems).where(eq(masterItems.userId, userId)),
       db.select().from(stockBookings).where(eq(stockBookings.userId, userId)).orderBy(desc(stockBookings.timestamp)),
       db.select().from(inventories).where(eq(inventories.userId, userId)),
-      db.select().from(wasteRecords).where(eq(wasteRecords.userId, userId)).orderBy(desc(wasteRecords.timestamp)),
       db.select().from(scannedDocuments).where(eq(scannedDocuments.userId, userId)),
       db.select().from(haccpTemplates).where(eq(haccpTemplates.userId, userId)),
       db.select().from(haccpLogs).where(eq(haccpLogs.userId, userId)).orderBy(desc(haccpLogs.timestamp)),
@@ -256,20 +230,6 @@ export async function loadOrSeedWorkspace(userId: number): Promise<WorkspaceSnap
         timestamp: r.timestamp,
       })),
       inventories: inventoryRows.map((r) => r.data as InventorySession),
-      wasteRecords: wasteRows.map((r) => ({
-        id: r.externalId,
-        wasteType: r.wasteType as WasteRecord['wasteType'],
-        itemId: r.itemId,
-        itemName: r.itemName,
-        amount: r.amount,
-        unit: r.unit,
-        reason: r.reason,
-        operator: r.operator,
-        shiftTime: r.shiftTime || undefined,
-        stockBookingStatus: r.stockBookingStatus as WasteRecord['stockBookingStatus'],
-        notes: r.notes || undefined,
-        timestamp: r.timestamp,
-      })),
       documents: docRows.map((r) => r.data as ScannedDocument),
       haccpTemplates: tplRows.map((r) => ({
         id: r.externalId,
@@ -315,7 +275,6 @@ export async function resetWorkspaceToDemo(userId: number): Promise<WorkspaceSna
       await tx.delete(haccpLogs).where(eq(haccpLogs.userId, userId));
       await tx.delete(haccpTemplates).where(eq(haccpTemplates.userId, userId));
       await tx.delete(scannedDocuments).where(eq(scannedDocuments.userId, userId));
-      await tx.delete(wasteRecords).where(eq(wasteRecords.userId, userId));
       await tx.delete(inventories).where(eq(inventories.userId, userId));
       await tx.delete(stockBookings).where(eq(stockBookings.userId, userId));
       await tx.delete(masterItems).where(eq(masterItems.userId, userId));
@@ -451,36 +410,6 @@ export async function replaceInventories(userId: number, sessions: InventorySess
   } catch (error) {
     console.error('Database query failed in replaceInventories:', error);
     throw new Error('Failed to save inventories.', { cause: error });
-  }
-}
-
-export async function replaceWasteRecords(userId: number, records: WasteRecord[]) {
-  try {
-    await db.transaction(async (tx) => {
-      await tx.delete(wasteRecords).where(eq(wasteRecords.userId, userId));
-      if (records.length > 0) {
-        await tx.insert(wasteRecords).values(
-          records.map((w) => ({
-            userId,
-            externalId: w.id,
-            wasteType: w.wasteType,
-            itemId: w.itemId,
-            itemName: w.itemName,
-            amount: w.amount,
-            unit: w.unit,
-            reason: w.reason,
-            operator: w.operator,
-            shiftTime: w.shiftTime || null,
-            stockBookingStatus: w.stockBookingStatus,
-            notes: w.notes || null,
-            timestamp: w.timestamp,
-          }))
-        );
-      }
-    });
-  } catch (error) {
-    console.error('Database query failed in replaceWasteRecords:', error);
-    throw new Error('Failed to save waste records.', { cause: error });
   }
 }
 

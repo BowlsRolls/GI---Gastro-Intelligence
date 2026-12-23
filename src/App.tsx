@@ -132,7 +132,6 @@ function MainApp() {
             <WasteView
               isSimulatedLandscape={isLandscapeSimulation}
               onToggleLandscape={handleToggleLandscape}
-              onOpenImport={handleOpenImport}
               onOpenChat={handleOpenChat}
             />
           )}
