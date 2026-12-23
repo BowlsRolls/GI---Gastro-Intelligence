@@ -164,23 +164,6 @@ export interface InventorySession {
   notes?: string;
 }
 
-export type WasteType = 'rohabfall' | 'fertigabfall';
-
-export interface WasteRecord {
-  id: string;
-  timestamp: string;
-  wasteType: WasteType;
-  itemId: string;
-  itemName: string;
-  amount: number;
-  unit: string;
-  reason: string;
-  operator: string;
-  shiftTime?: string;
-  stockBookingStatus: 'verbucht' | 'ausstehend_rezeptur';
-  notes?: string;
-}
-
 export interface ScannedLineItem {
   id: string;
   rawName: string;

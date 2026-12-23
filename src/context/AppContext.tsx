@@ -5,7 +5,6 @@ import {
   StockBooking, 
   UnitConversionRule, 
   InventorySession, 
-  WasteRecord, 
   ScannedDocument, 
   FreeQuotas, 
   BusinessSettings,
@@ -29,7 +28,6 @@ import {
   INITIAL_BOOKINGS, 
   INITIAL_CONVERSIONS, 
   INITIAL_FREE_QUOTAS, 
-  INITIAL_WASTE_RECORDS, 
   INITIAL_INVENTORIES, 
   INITIAL_DOCUMENTS,
   INITIAL_HACCP_TEMPLATES,
@@ -96,20 +94,9 @@ interface AppContextType {
   updateInventory: (id: string, updates: Partial<InventorySession>) => void;
   finalizeInventory: (id: string, effectiveDate: string) => { success: boolean; error?: string };
 
-  // TYW - Track Your Waste
-  wasteRecords: WasteRecord[];
-  addWasteRecord: (
-    record: {
-      wasteType: WasteRecord['wasteType'];
-      itemId: string;
-      itemName: string;
-      amount: number;
-      unit: string;
-      reason: string;
-      shiftTime?: string;
-      notes?: string;
-    }
-  ) => { success: boolean; error?: string; record?: WasteRecord };
+  // Authentifizierter Aufruf eigener /api-Routen (u. a. /api/erp/* zum ERP-Hirn)
+  authFetch: (url: string, options?: RequestInit) => Promise<any>;
+
 
   // Scan-Tool
   documents: ScannedDocument[];
@@ -119,7 +106,6 @@ interface AppContextType {
 
   // Universal CSV/Data Importers
   importItemsFromCsv: (csvText: string) => ImportResult;
-  importWasteFromCsv: (csvText: string) => ImportResult;
   importInventoryCountsFromCsv: (inventoryId: string, csvText: string) => ImportResult;
 
   // HACCP-Checklist
@@ -183,7 +169,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [bookings, setBookings] = useState<StockBooking[]>(INITIAL_BOOKINGS);
   const [conversions] = useState<UnitConversionRule[]>(INITIAL_CONVERSIONS);
   const [inventories, setInventories] = useState<InventorySession[]>(INITIAL_INVENTORIES);
-  const [wasteRecords, setWasteRecords] = useState<WasteRecord[]>(INITIAL_WASTE_RECORDS);
   const [documents, setDocuments] = useState<ScannedDocument[]>(INITIAL_DOCUMENTS);
   const [freeQuotas, setFreeQuotas] = useState<FreeQuotas>(INITIAL_FREE_QUOTAS);
 
@@ -216,7 +201,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const res = await fetch(url, { ...options, headers });
     if (!res.ok) {
       const errBody = await res.json().catch(() => ({}));
-      throw new Error(errBody.error || `Request failed (${res.status})`);
+      // ERP-Hirn antwortet mit {code, detail}; detail ist bei Validierungsfehlern eine Liste
+      const detail = typeof errBody.detail === 'string' ? errBody.detail : undefined;
+      throw new Error(errBody.error || detail || `Request failed (${res.status})`);
     }
     return res.json();
   }, [getFreshToken]);
@@ -229,7 +216,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const nextItems = snapshot.items || INITIAL_ITEMS;
     const nextBookings = snapshot.bookings || INITIAL_BOOKINGS;
     const nextInventories = snapshot.inventories || INITIAL_INVENTORIES;
-    const nextWaste = snapshot.wasteRecords || INITIAL_WASTE_RECORDS;
     const nextDocs = snapshot.documents || INITIAL_DOCUMENTS;
     const nextTemplates = snapshot.haccpTemplates || INITIAL_HACCP_TEMPLATES;
     const nextLogs = snapshot.haccpLogs || INITIAL_HACCP_LOGS;
@@ -244,7 +230,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       items: JSON.stringify(nextItems),
       bookings: JSON.stringify(nextBookings),
       inventories: JSON.stringify(nextInventories),
-      waste: JSON.stringify(nextWaste),
       documents: JSON.stringify(nextDocs),
       haccpTemplates: JSON.stringify(nextTemplates),
     };
@@ -259,7 +244,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setItems(nextItems);
     setBookings(nextBookings);
     setInventories(nextInventories);
-    setWasteRecords(nextWaste);
     setDocuments(nextDocs);
     setHaccpTemplates(nextTemplates);
     setHaccpLogs(nextLogs);
@@ -343,17 +327,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setWorkspaceError('Inventursitzungen konnten nicht gespeichert werden.');
     });
   }, [firebaseUser, hydratedUid, inventories, authFetch]);
-
-  useEffect(() => {
-    if (!firebaseUser || hydratedUid !== firebaseUser.uid) return;
-    const serialized = JSON.stringify(wasteRecords);
-    if (serialized === lastPersistedRef.current.waste) return;
-    lastPersistedRef.current.waste = serialized;
-    authFetch('/api/workspace/waste', { method: 'PUT', body: JSON.stringify({ wasteRecords }) }).catch((err) => {
-      console.error('Sync waste failed:', err);
-      setWorkspaceError('TYW-Protokolle konnten nicht gespeichert werden.');
-    });
-  }, [firebaseUser, hydratedUid, wasteRecords, authFetch]);
 
   useEffect(() => {
     if (!firebaseUser || hydratedUid !== firebaseUser.uid) return;
@@ -695,76 +668,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true };
   };
 
-  // TYW - Track Your Waste Record Management
-  const addWasteRecord = (recordData: {
-    wasteType: WasteRecord['wasteType'];
-    itemId: string;
-    itemName: string;
-    amount: number;
-    unit: string;
-    reason: string;
-    shiftTime?: string;
-    notes?: string;
-  }): { success: boolean; error?: string; record?: WasteRecord } => {
-    const targetItem = items.find(i => i.id === recordData.itemId);
-    let bookingStatus: WasteRecord['stockBookingStatus'] = 'verbucht';
-
-    if (recordData.wasteType === 'rohabfall') {
-      if (targetItem) {
-        addStockBooking({
-          itemId: targetItem.id,
-          itemName: targetItem.name,
-          amount: -Math.abs(recordData.amount),
-          unit: recordData.unit,
-          bookingType: 'tyw_rohabfall',
-          source: `TYW Rohabfall: ${recordData.reason}`,
-          reason: recordData.reason,
-          status: 'verbucht'
-        });
-      }
-    } else {
-      // Fertigabfall
-      if (targetItem && targetItem.recipeIngredients && targetItem.recipeIngredients.length > 0) {
-        targetItem.recipeIngredients.forEach(ing => {
-          const rawItem = items.find(i => i.id === ing.itemId);
-          if (rawItem) {
-            const ingTotal = ing.amount * recordData.amount;
-            addStockBooking({
-              itemId: rawItem.id,
-              itemName: rawItem.name,
-              amount: -Math.abs(ingTotal),
-              unit: ing.unit,
-              bookingType: 'tyw_fertigabfall',
-              source: `TYW Rezepturabgang (${targetItem.name}): ${recordData.reason}`,
-              reason: `Anteilige Zutaten für ${recordData.amount}x ${targetItem.name}`,
-              status: 'verbucht'
-            });
-          }
-        });
-      } else {
-        bookingStatus = 'ausstehend_rezeptur';
-      }
-    }
-
-    const newRecord: WasteRecord = {
-      id: `waste-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-      timestamp: new Date().toISOString(),
-      wasteType: recordData.wasteType,
-      itemId: recordData.itemId,
-      itemName: recordData.itemName,
-      amount: recordData.amount,
-      unit: recordData.unit,
-      reason: recordData.reason,
-      operator: currentUser.name,
-      shiftTime: recordData.shiftTime || 'Spätschicht',
-      stockBookingStatus: bookingStatus,
-      notes: recordData.notes
-    };
-
-    setWasteRecords(prev => [newRecord, ...prev]);
-    return { success: true, record: newRecord };
-  };
-
   // Scan-Tool Documents Management
   const addDocument = (doc: ScannedDocument) => {
     setDocuments(prev => [doc, ...prev]);
@@ -920,60 +823,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     return { importedCount: imported, updatedCount: updated, skippedCount: skipped, errors };
-  };
-
-  const importWasteFromCsv = (csvText: string): ImportResult => {
-    const lines = csvText.trim().split(/\r?\n/);
-    if (lines.length < 2) {
-      return { importedCount: 0, updatedCount: 0, skippedCount: 0, errors: ['Die CSV-Datei enthält keine Datenzeilen.'] };
-    }
-
-    const headers = lines[0].split(/[;,]/).map(h => h.trim().toLowerCase().replace(/"/g, ''));
-    let imported = 0;
-    let skipped = 0;
-    const errors: string[] = [];
-
-    const itemIdx = headers.findIndex(h => h.includes('artikel') || h.includes('name'));
-    const amountIdx = headers.findIndex(h => h.includes('menge') || h.includes('amount'));
-    const unitIdx = headers.findIndex(h => h.includes('einheit') || h.includes('unit'));
-    const reasonIdx = headers.findIndex(h => h.includes('grund') || h.includes('reason'));
-    const typeIdx = headers.findIndex(h => h.includes('art') || h.includes('typ'));
-
-    if (itemIdx === -1 || amountIdx === -1) {
-      return { importedCount: 0, updatedCount: 0, skippedCount: 0, errors: ['Erforderliche Spalten (Artikel und Menge) fehlen.'] };
-    }
-
-    for (let i = 1; i < lines.length; i++) {
-      const line = lines[i].trim();
-      if (!line) continue;
-      const cols = line.split(/[;,]/).map(c => c.trim().replace(/^["']|["']$/g, ''));
-      const itemName = cols[itemIdx];
-      const amount = parseFloat(cols[amountIdx]?.replace(',', '.') || '0');
-
-      if (!itemName || isNaN(amount) || amount <= 0) {
-        skipped++;
-        continue;
-      }
-
-      const matchedItem = items.find(it => it.name.toLowerCase().includes(itemName.toLowerCase()));
-      const unit = unitIdx !== -1 && cols[unitIdx] ? cols[unitIdx] : (matchedItem?.baseUnit || 'kg');
-      const reason = reasonIdx !== -1 && cols[reasonIdx] ? cols[reasonIdx] : 'Verderb / Schichtabfall';
-      const wasteType: WasteRecord['wasteType'] = (typeIdx !== -1 && cols[typeIdx]?.toLowerCase().includes('fertig')) 
-        ? 'fertigabfall' 
-        : 'rohabfall';
-
-      addWasteRecord({
-        wasteType,
-        itemId: matchedItem ? matchedItem.id : `art-temp-${Date.now()}`,
-        itemName: matchedItem ? matchedItem.name : itemName,
-        amount,
-        unit,
-        reason
-      });
-      imported++;
-    }
-
-    return { importedCount: imported, updatedCount: 0, skippedCount: skipped, errors };
   };
 
   const importInventoryCountsFromCsv = (inventoryId: string, csvText: string): ImportResult => {
@@ -1351,7 +1200,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setItems(INITIAL_ITEMS);
     setBookings(INITIAL_BOOKINGS);
     setInventories(INITIAL_INVENTORIES);
-    setWasteRecords(INITIAL_WASTE_RECORDS);
     setDocuments(INITIAL_DOCUMENTS);
     setFreeQuotas(INITIAL_FREE_QUOTAS);
     setHaccpTemplates(INITIAL_HACCP_TEMPLATES);
@@ -1391,14 +1239,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createInventory,
         updateInventory,
         finalizeInventory,
-        wasteRecords,
-        addWasteRecord,
+        authFetch,
         documents,
         addDocument,
         updateDocument,
         confirmDocumentTakeover,
         importItemsFromCsv,
-        importWasteFromCsv,
         importInventoryCountsFromCsv,
         haccpTemplates,
         haccpLogs,

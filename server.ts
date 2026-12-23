@@ -1,6 +1,5 @@
 import express from "express";
 import path from "path";
-import { fileURLToPath } from "url";
 import { createServer as createViteServer } from "vite";
 import dotenv from "dotenv";
 import { requireAuth, AuthRequest } from "./src/middleware/auth.ts";
@@ -12,7 +11,6 @@ import {
   replaceMasterItems,
   replaceStockBookings,
   replaceInventories,
-  replaceWasteRecords,
   replaceScannedDocuments,
   replaceHaccpTemplates,
   insertHaccpLog,
@@ -21,12 +19,9 @@ import {
 
 dotenv.config();
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
 
   // Middleware for JSON bodies up to 10MB (for camera image base64)
   app.use(express.json({ limit: "10mb" }));
@@ -416,15 +411,68 @@ Antworte stets professionell, freundlich, präzise und praxisnah auf Deutsch. Ha
     }
   });
 
-  app.put("/api/workspace/waste", requireAuth, async (req: AuthRequest, res) => {
-    try {
-      const dbUser = await resolveDbUser(req);
-      await replaceWasteRecords(dbUser.id, Array.isArray(req.body.wasteRecords) ? req.body.wasteRecords : []);
-      return res.json({ success: true });
-    } catch (error: any) {
-      console.error("Failed to save waste records:", error);
-      return res.status(500).json({ error: "Fehler beim Speichern der TYW-Protokolle." });
+  // --- ERP-Hirn (TYW): schmale Whitelist-Leitung, der X-API-Key bleibt auf dem Server ---
+  const erpFetch = async (res: express.Response, pathAndQuery: string, init: RequestInit = {}, transform?: (data: any) => any) => {
+    const base = process.env.ERP_BASE_URL;
+    const key = process.env.ERP_API_KEY;
+    if (!base || !key) {
+      return res.status(503).json({ error: "ERP-Hirn nicht konfiguriert (ERP_BASE_URL / ERP_API_KEY fehlen)." });
     }
+    try {
+      const r = await fetch(`${base.replace(/\/$/, "")}/api/v1${pathAndQuery}`, {
+        ...init,
+        headers: { "X-API-Key": key, "Content-Type": "application/json", ...((init.headers as Record<string, string>) || {}) },
+        signal: AbortSignal.timeout(10000),
+      });
+      const text = await r.text();
+      if (transform && r.ok) return res.status(r.status).json(transform(JSON.parse(text)));
+      return res.status(r.status).type("application/json").send(text || "{}");
+    } catch (error: any) {
+      console.error("ERP-Hirn nicht erreichbar:", error?.message);
+      return res.status(503).json({ error: "ERP-Hirn nicht erreichbar." });
+    }
+  };
+  const pickQuery = (q: any, keys: string[]) =>
+    new URLSearchParams(Object.fromEntries(keys.filter((k) => typeof q[k] === "string").map((k) => [k, q[k]]))).toString();
+
+  // ERP_ALLOWED="a@x.de:RHE1|RHE2,b@y.de:RHE1". Ohne Eintrag kein ERP-Zugriff (fail-closed).
+  // Nur verifizierte E-Mails zählen, sonst könnte jemand eine fremde Adresse unbestätigt registrieren.
+  const erpLocations = (req: AuthRequest): string[] => {
+    const email = req.user?.email_verified ? req.user.email?.toLowerCase() : undefined;
+    if (!email) return [];
+    for (const entry of (process.env.ERP_ALLOWED || "").split(",")) {
+      const [mail, locs = ""] = entry.split(":");
+      if (mail.trim().toLowerCase() === email) return locs.split("|").map((l) => l.trim()).filter(Boolean);
+    }
+    return [];
+  };
+  const requireErp = (req: AuthRequest, res: express.Response, next: express.NextFunction) =>
+    erpLocations(req).length ? next() : res.status(403).json({ error: "Kein Zugriff auf das ERP-Hirn für dieses Konto." });
+  const locationAllowed = (req: AuthRequest, loc: unknown) => typeof loc === "string" && erpLocations(req).includes(loc);
+  const forbiddenLocation = (res: express.Response) => res.status(403).json({ error: "Standort nicht freigegeben." });
+
+  // Die Standortliste wird auf die freigegebenen Standorte gekürzt, die UI zeigt also nur diese an
+  app.get("/api/erp/catalog", requireAuth, requireErp, (req: AuthRequest, res) =>
+    erpFetch(res, "/catalog", {}, (cat) => ({ ...cat, locations: (cat.locations || []).filter((l: any) => locationAllowed(req, l.code)) })));
+  app.get("/api/erp/articles", requireAuth, requireErp, (req, res) =>
+    erpFetch(res, `/articles?${pickQuery(req.query, ["search", "kind", "limit"])}`));
+  app.get("/api/erp/waste", requireAuth, requireErp, (req: AuthRequest, res) => {
+    if (!locationAllowed(req, req.query.location)) return forbiddenLocation(res);
+    return erpFetch(res, `/waste?${pickQuery(req.query, ["location", "report_type", "since", "limit"])}`);
+  });
+  app.post("/api/erp/waste", requireAuth, requireErp, (req: AuthRequest, res) => {
+    const b = req.body || {};
+    if (!locationAllowed(req, b.location)) return forbiddenLocation(res);
+    // reported_by kommt vom angemeldeten Nutzer, nie vom Client
+    const body = {
+      location: b.location, article_id: b.article_id, qty: b.qty, unit: b.unit,
+      report_type: b.report_type, reason_code: b.reason_code || null, note: b.note || null,
+      reported_by: req.user?.name || req.user?.email || req.user?.uid,
+    };
+    const idem = req.header("Idempotency-Key");
+    return erpFetch(res, "/waste", {
+      method: "POST", body: JSON.stringify(body), headers: idem ? { "Idempotency-Key": idem } : {},
+    });
   });
 
   app.put("/api/workspace/documents", requireAuth, async (req: AuthRequest, res) => {

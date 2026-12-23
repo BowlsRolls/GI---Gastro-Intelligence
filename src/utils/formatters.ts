@@ -56,7 +56,9 @@ export function formatGermanDateTime(dateStr: string | undefined | null): string
 export function downloadCSV(filename: string, rows: string[][]) {
   const processCell = (cell: string | number | undefined | null) => {
     if (cell === undefined || cell === null) return '""';
-    const str = String(cell).replace(/"/g, '""');
+    // CSV-Formel-Injection: Excel führt Zellen mit = + @ Tab CR oder "-…" als Formel aus; negative Zahlen bleiben unberührt
+    const raw = String(cell);
+    const str = (/^([=+@\t\r]|-(?![\d.,\s]*$))/.test(raw) ? `'${raw}` : raw).replace(/"/g, '""');
     return `"${str}"`;
   };
 

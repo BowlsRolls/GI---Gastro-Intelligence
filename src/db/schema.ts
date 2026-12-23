@@ -86,25 +86,6 @@ export const inventories = pgTable('inventories', {
   createdAt: text('created_at').notNull(),
 });
 
-export const wasteRecords = pgTable('waste_records', {
-  id: serial('id').primaryKey(),
-  userId: integer('user_id')
-    .references(() => users.id)
-    .notNull(),
-  externalId: text('external_id').notNull(),
-  wasteType: text('waste_type').notNull(),
-  itemId: text('item_id').notNull(),
-  itemName: text('item_name').notNull(),
-  amount: doublePrecision('amount').notNull(),
-  unit: text('unit').notNull(),
-  reason: text('reason').notNull(),
-  operator: text('operator').notNull(),
-  shiftTime: text('shift_time'),
-  stockBookingStatus: text('stock_booking_status').notNull(),
-  notes: text('notes'),
-  timestamp: text('timestamp').notNull(),
-});
-
 export const scannedDocuments = pgTable('scanned_documents', {
   id: serial('id').primaryKey(),
   userId: integer('user_id')
@@ -169,7 +150,6 @@ export const usersRelations = relations(users, ({ one, many }) => ({
   masterItems: many(masterItems),
   stockBookings: many(stockBookings),
   inventories: many(inventories),
-  wasteRecords: many(wasteRecords),
   scannedDocuments: many(scannedDocuments),
   haccpTemplates: many(haccpTemplates),
   haccpLogs: many(haccpLogs),
@@ -199,13 +179,6 @@ export const stockBookingsRelations = relations(stockBookings, ({ one }) => ({
 export const inventoriesRelations = relations(inventories, ({ one }) => ({
   owner: one(users, {
     fields: [inventories.userId],
-    references: [users.id],
-  }),
-}));
-
-export const wasteRecordsRelations = relations(wasteRecords, ({ one }) => ({
-  owner: one(users, {
-    fields: [wasteRecords.userId],
     references: [users.id],
   }),
 }));

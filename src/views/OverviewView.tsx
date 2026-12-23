@@ -23,7 +23,7 @@ interface Props {
 }
 
 export const OverviewView: React.FC<Props> = ({ onNavigate, onOpenQuotaModal }) => {
-  const { inventories, documents, wasteRecords, bookings, items, freeQuotas, settings, haccpTemplates, haccpLogs } = useApp();
+  const { inventories, documents, bookings, items, freeQuotas, settings, haccpTemplates, haccpLogs } = useApp();
 
   const todayIso = new Date().toISOString().split('T')[0];
   const activeHaccpTemplates = haccpTemplates.filter((t) => t.active);
@@ -48,13 +48,11 @@ export const OverviewView: React.FC<Props> = ({ onNavigate, onOpenQuotaModal }) 
   const openInventories = inventories.filter((i) => i.status === 'entwurf');
   const pendingDocuments = documents.filter((d) => d.status === 'in_pruefung' || d.status === 'hochgeladen');
   const draftItems = items.filter((i) => i.status === 'entwurf');
-  const pendingWaste = wasteRecords.filter((w) => w.stockBookingStatus === 'ausstehend_rezeptur');
 
   const totalDraftCount =
     openInventories.length +
     pendingDocuments.length +
     draftItems.length +
-    pendingWaste.length +
     openHaccpDeviations.length +
     (remainingHaccpToday > 0 ? 1 : 0);
 
@@ -422,25 +420,6 @@ export const OverviewView: React.FC<Props> = ({ onNavigate, onOpenQuotaModal }) 
                     </div>
                     <span className="font-mono text-[11px] font-bold text-amber-400 shrink-0">
                       Prüfen →
-                    </span>
-                  </button>
-                ))}
-
-                {pendingWaste.map((waste) => (
-                  <button
-                    key={waste.id}
-                    type="button"
-                    onClick={() => onNavigate('tyw')}
-                    className="w-full text-left p-4 hover:bg-[rgba(242,239,235,0.04)] cursor-pointer flex items-center justify-between gap-3 text-xs transition-colors"
-                  >
-                    <div className="min-w-0">
-                      <span className="font-bold text-[#f2efeb] block truncate">{waste.itemName}</span>
-                      <span className="text-amber-400 text-[11px]">
-                        Fertigabfall ohne Rezeptur (Abgang ausstehend)
-                      </span>
-                    </div>
-                    <span className="font-mono text-[11px] font-bold text-[rgba(242,239,235,0.75)] shrink-0">
-                      Öffnen →
                     </span>
                   </button>
                 ))}
