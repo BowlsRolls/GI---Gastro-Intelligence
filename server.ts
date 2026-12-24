@@ -1,7 +1,8 @@
+// Must stay first: src/db/index.ts creates the pg pool at import time.
+import "dotenv/config";
 import express from "express";
 import path from "path";
 import { createServer as createViteServer } from "vite";
-import dotenv from "dotenv";
 import { requireAuth, AuthRequest } from "./src/middleware/auth.ts";
 import { getOrCreateUser } from "./src/db/users.ts";
 import {
@@ -16,8 +17,6 @@ import {
   insertHaccpLog,
   updateHaccpLog,
 } from "./src/db/repository.ts";
-
-dotenv.config();
 
 async function startServer() {
   const app = express();
