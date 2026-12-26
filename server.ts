@@ -474,6 +474,46 @@ Antworte stets professionell, freundlich, präzise und praxisnah auf Deutsch. Ha
     });
   });
 
+  // --- Artikelpflege im ERP-Hirn ---
+  // Artikel gelten für alle Standorte. Ändern darf deshalb nur, wer zusätzlich in ERP_ARTICLE_EDITORS steht
+  // (E-Mails mit Komma). Leer = niemand, lesen geht weiter.
+  const canEditArticles = (req: AuthRequest) => {
+    const email = req.user?.email_verified ? req.user.email?.toLowerCase() : undefined;
+    return !!email && (process.env.ERP_ARTICLE_EDITORS || "").split(",").some((e) => e.trim().toLowerCase() === email);
+  };
+  const requireEditor = (req: AuthRequest, res: express.Response, next: express.NextFunction) =>
+    canEditArticles(req) ? next() : res.status(403).json({ error: "Artikel ändern ist für dieses Konto nicht freigeschaltet." });
+  const pickBody = (b: any, keys: string[]) =>
+    Object.fromEntries(keys.filter((k) => b && b[k] !== undefined).map((k) => [k, b[k]]));
+  // changed_by kommt vom angemeldeten Nutzer, nie vom Client
+  const sendArticle = (method: string, path: string, keys: string[]) => (req: AuthRequest, res: express.Response) => {
+    const target = path.replace(/:(\w+)/g, (_, k) => String(req.params[k]));
+    const idem = req.header("Idempotency-Key");
+    const body = { ...pickBody(req.body, keys), changed_by: req.user?.name || req.user?.email || req.user?.uid };
+    return erpFetch(res, `/article-master${target}`, {
+      method, body: JSON.stringify(body), headers: idem ? { "Idempotency-Key": idem } : {},
+    });
+  };
+  const articleFields = ["name", "category", "base_unit", "storage_area", "product_group", "min_stock_qty", "notes", "units"];
+  const variantFields = ["supplier_sku", "supplier_item_name", "pack_unit", "base_qty_per_pack", "is_preferred"];
+  const editor = [requireAuth, requireErp, requireEditor];
+  const am = "/api/erp/article-master";
+
+  app.get(`${am}/options`, requireAuth, requireErp, (req: AuthRequest, res) =>
+    erpFetch(res, "/article-master/options", {}, (o) => ({ ...o, can_edit: canEditArticles(req) })));
+  app.get(am, requireAuth, requireErp, (req, res) =>
+    erpFetch(res, `/article-master?${pickQuery(req.query, ["search", "status", "category"])}`));
+  // Rechnungen aller Standorte: nur für Artikelpfleger
+  app.get(`${am}/suggestions`, ...editor, (_req: AuthRequest, res: express.Response) => erpFetch(res, "/article-master/suggestions"));
+  app.post(`${am}/suggestions/decide`, ...editor, sendArticle("POST", "/suggestions/decide",
+    ["line_id", "action", "article_id", "article", "base_qty_per_invoice_unit", "line_type", "confirm"]));
+  app.post(am, ...editor, sendArticle("POST", "", [...articleFields, "confirm"]));
+  app.get(`${am}/:id(\\d+)`, requireAuth, requireErp, (req, res) => erpFetch(res, `/article-master/${req.params.id}`));
+  app.patch(`${am}/:id(\\d+)`, ...editor, sendArticle("PATCH", "/:id", [...articleFields, "is_active", "updated_at", "confirm"]));
+  app.post(`${am}/:id(\\d+)/variants`, ...editor, sendArticle("POST", "/:id/variants", ["supplier_id", ...variantFields]));
+  app.patch(`${am}/:id(\\d+)/variants/:vid(\\d+)`, ...editor,
+    sendArticle("PATCH", "/:id/variants/:vid", [...variantFields, "is_active", "updated_at", "confirm"]));
+
   app.put("/api/workspace/documents", requireAuth, async (req: AuthRequest, res) => {
     try {
       const dbUser = await resolveDbUser(req);
