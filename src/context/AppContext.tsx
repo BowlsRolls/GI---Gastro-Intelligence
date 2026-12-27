@@ -203,7 +203,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const errBody = await res.json().catch(() => ({}));
       // ERP-Hirn antwortet mit {code, detail}; detail ist bei Validierungsfehlern eine Liste
       const detail = typeof errBody.detail === 'string' ? errBody.detail : undefined;
-      throw new Error(errBody.error || detail || `Request failed (${res.status})`);
+      // code und warnings braucht die Artikelpflege für Rückfragen ("Trotzdem speichern")
+      throw Object.assign(new Error(errBody.error || detail || `Anfrage fehlgeschlagen (${res.status})`), {
+        code: errBody.code, warnings: errBody.warnings,
+      });
     }
     return res.json();
   }, [getFreshToken]);

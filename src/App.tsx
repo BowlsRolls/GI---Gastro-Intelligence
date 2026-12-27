@@ -12,6 +12,7 @@ import { InventoryView } from './views/InventoryView';
 import { WasteView } from './views/WasteView';
 import { ScanView } from './views/ScanView';
 import { ItemMasterView } from './views/ItemMasterView';
+import { HirnArticlesView } from './views/HirnArticlesView';
 import { BookingsView } from './views/BookingsView';
 import { BusinessProfileView } from './views/BusinessProfileView';
 import { SettingsView } from './views/SettingsView';
@@ -33,6 +34,7 @@ import {
 function MainApp() {
   const { workspaceError, dismissWorkspaceError, reloadWorkspace } = useApp();
   const [currentTab, setCurrentTab] = useState<NavTab>('uebersicht');
+  const [legacyItems, setLegacyItems] = useState(false);
   const [showRoleModal, setShowRoleModal] = useState(false);
   const [showQuotaModal, setShowQuotaModal] = useState(false);
   const [isLandscapeSimulation, setIsLandscapeSimulation] = useState(false);
@@ -147,11 +149,18 @@ function MainApp() {
             <HaccpView onOpenChat={handleOpenChat} />
           )}
 
-          {currentTab === 'artikel' && (
-            <ItemMasterView
-              onOpenImport={handleOpenImport}
-              onOpenChat={handleOpenChat}
-            />
+          {currentTab === 'artikel' && !legacyItems && (
+            <HirnArticlesView onOpenLegacy={() => setLegacyItems(true)} />
+          )}
+
+          {/* Alte Liste bleibt erreichbar, solange GI-Inventur und Scan-Tool noch auf ihr aufbauen */}
+          {currentTab === 'artikel' && legacyItems && (
+            <>
+              <button type="button" onClick={() => setLegacyItems(false)} className="mb-6 text-sm underline cursor-pointer">
+                Zurück zum Artikelstamm im Hirn
+              </button>
+              <ItemMasterView onOpenImport={handleOpenImport} onOpenChat={handleOpenChat} />
+            </>
           )}
 
           {currentTab === 'bestand' && <BookingsView />}
