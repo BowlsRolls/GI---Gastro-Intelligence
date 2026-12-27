@@ -3,6 +3,8 @@ import { AlertCircle, Check, Loader2, Plus, RefreshCw, Search } from 'lucide-rea
 import { useApp } from '../context/AppContext';
 import { API, ArticleRow, Options, S, Suggestion, euro } from './hirn/shared';
 import { ArticleEditor } from './hirn/ArticleEditor';
+import { RecipeEditor } from './hirn/RecipeEditor';
+import { RecipesPanel } from './hirn/RecipesPanel';
 import { SuggestionCard } from './hirn/SuggestionCard';
 
 /** Artikelstamm des ERP-Hirns: pflegen und offene Rechnungszeilen zuordnen */
@@ -13,11 +15,12 @@ export const HirnArticlesView: React.FC<{ onOpenLegacy: () => void }> = ({ onOpe
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<'list' | 'invoices'>('list');
+  const [tab, setTab] = useState<'list' | 'recipes' | 'invoices'>('list');
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [inactive, setInactive] = useState(false);
   const [open, setOpen] = useState<number | 'new' | null>(null);
+  const [recipe, setRecipe] = useState<number | 'new' | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -41,7 +44,7 @@ export const HirnArticlesView: React.FC<{ onOpenLegacy: () => void }> = ({ onOpe
     return () => clearTimeout(t);
   }, [message]);
   // Der Seitenbereich scrollt, nicht das Fenster: Artikel immer von oben zeigen
-  useEffect(() => { document.querySelector('main')?.scrollTo(0, 0); }, [open, tab]);
+  useEffect(() => { document.querySelector('main')?.scrollTo(0, 0); }, [open, recipe, tab]);
   const done = (m: string) => { setMessage(m); load(); };
 
   const active = useMemo(() => rows.filter((r) => r.is_active).length, [rows]);
@@ -60,6 +63,9 @@ export const HirnArticlesView: React.FC<{ onOpenLegacy: () => void }> = ({ onOpe
   if (options && open !== null) {
     return <><ArticleEditor key={open} articleId={open === 'new' ? null : open} options={options} authFetch={authFetch} onClose={() => setOpen(null)} onSaved={done} />{toast}</>;
   }
+  if (options && recipe !== null) {
+    return <><RecipeEditor key={recipe} articleId={recipe === 'new' ? null : recipe} articles={rows} options={options} authFetch={authFetch} onClose={() => setRecipe(null)} onOpen={setRecipe} onSaved={done} />{toast}</>;
+  }
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -67,7 +73,9 @@ export const HirnArticlesView: React.FC<{ onOpenLegacy: () => void }> = ({ onOpe
           <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#f2efeb] tracking-[-0.03em]">Artikelstamm</h1>
           <p className={`mt-1 text-sm ${S.muted}`}>Direkt aus dem ERP-Hirn. Grundlage für Bruch, Einkauf und die Zählliste.</p>
         </div>
-        {options?.can_edit && <button type="button" className={S.primary} onClick={() => setOpen('new')}><Plus className="h-4 w-4" />Neuer Artikel</button>}
+        {options?.can_edit && (tab === 'recipes'
+          ? <button type="button" className={S.primary} onClick={() => setRecipe('new')}><Plus className="h-4 w-4" />Neues Rezept</button>
+          : <button type="button" className={S.primary} onClick={() => setOpen('new')}><Plus className="h-4 w-4" />Neuer Artikel</button>)}
       </div>
 
       {error && (
@@ -80,14 +88,14 @@ export const HirnArticlesView: React.FC<{ onOpenLegacy: () => void }> = ({ onOpe
 
       {options && (
         <>
-          {options.can_edit ? (
-            <div className="grid grid-cols-2 gap-1 rounded-[8px] bg-[#18181b] p-1 sm:max-w-md" role="tablist">
-              {([['list', `Artikel (${active})`], ['invoices', `Aus Rechnungen (${suggestions.length})`]] as const).map(([t, label]) => (
+          {!options.can_edit && <p className={`text-sm ${S.muted}`}>Dieses Konto darf Artikel und Rezepte ansehen, aber nicht ändern.</p>}
+          <div className={`grid gap-1 rounded-[8px] bg-[#18181b] p-1 sm:max-w-xl ${options.can_edit ? 'grid-cols-3' : 'grid-cols-2'}`} role="tablist">
+            {([['list', `Artikel (${active})`], ['recipes', 'Rezepte'], ['invoices', `Rechnungen (${suggestions.length})`]] as const)
+              .filter(([t]) => t !== 'invoices' || options.can_edit).map(([t, label]) => (
                 <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
                   className={`min-h-[44px] rounded-[6px] px-2 text-sm font-bold cursor-pointer ${tab === t ? 'bg-[rgba(242,239,235,0.14)] text-[#f2efeb]' : S.muted}`}>{label}</button>
               ))}
-            </div>
-          ) : <p className={`text-sm ${S.muted}`}>Dieses Konto darf Artikel ansehen, aber nicht ändern.</p>}
+          </div>
 
           {tab === 'list' && (
             <>
@@ -123,6 +131,7 @@ export const HirnArticlesView: React.FC<{ onOpenLegacy: () => void }> = ({ onOpe
               )}
             </>
           )}
+          {tab === 'recipes' && <RecipesPanel authFetch={authFetch} onOpen={setRecipe} />}
           {tab === 'invoices' && (suggestions.length === 0
             ? <p className={`text-sm ${S.muted}`}>Alles zugeordnet. Neue Rechnungen mit unbekannten Zeilen erscheinen hier.</p>
             : (

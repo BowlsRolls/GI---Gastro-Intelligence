@@ -486,11 +486,11 @@ Antworte stets professionell, freundlich, präzise und praxisnah auf Deutsch. Ha
   const pickBody = (b: any, keys: string[]) =>
     Object.fromEntries(keys.filter((k) => b && b[k] !== undefined).map((k) => [k, b[k]]));
   // changed_by kommt vom angemeldeten Nutzer, nie vom Client
-  const sendArticle = (method: string, path: string, keys: string[]) => (req: AuthRequest, res: express.Response) => {
+  const sendArticle = (method: string, path: string, keys: string[], base = "/article-master") => (req: AuthRequest, res: express.Response) => {
     const target = path.replace(/:(\w+)/g, (_, k) => String(req.params[k]));
     const idem = req.header("Idempotency-Key");
     const body = { ...pickBody(req.body, keys), changed_by: req.user?.name || req.user?.email || req.user?.uid };
-    return erpFetch(res, `/article-master${target}`, {
+    return erpFetch(res, `${base}${target}`, {
       method, body: JSON.stringify(body), headers: idem ? { "Idempotency-Key": idem } : {},
     });
   };
@@ -513,6 +513,14 @@ Antworte stets professionell, freundlich, präzise und praxisnah auf Deutsch. Ha
   app.post(`${am}/:id(\\d+)/variants`, ...editor, sendArticle("POST", "/:id/variants", ["supplier_id", ...variantFields]));
   app.patch(`${am}/:id(\\d+)/variants/:vid(\\d+)`, ...editor,
     sendArticle("PATCH", "/:id/variants/:vid", [...variantFields, "is_active", "updated_at", "confirm"]));
+
+  // Rezepte und Zubereitungen: gleiche Rechte wie die Artikelpflege
+  const rc = "/api/erp/recipes";
+  app.get(rc, requireAuth, requireErp, (_req, res) => erpFetch(res, "/recipes"));
+  app.get(`${rc}/:id(\\d+)`, requireAuth, requireErp, (req, res) => erpFetch(res, `/recipes/${req.params.id}`));
+  app.post(rc, ...editor, sendArticle("POST", "", ["name", "type", "base_unit", "recipe", "confirm"], "/recipes"));
+  app.put(`${rc}/:id(\\d+)`, ...editor, sendArticle("PUT", "/:id",
+    ["output_qty", "output_unit", "is_estimate", "note", "lines", "approve", "seen_version_id"], "/recipes"));
 
   app.put("/api/workspace/documents", requireAuth, async (req: AuthRequest, res) => {
     try {
