@@ -19,7 +19,8 @@ import {
   Upload,
   Building2,
   ShieldCheck,
-  LogOut
+  LogOut,
+  Receipt
 } from 'lucide-react';
 import { ImportCategory } from './UniversalImportModal';
 
@@ -30,6 +31,7 @@ export type NavTab =
   | 'scan' 
   | 'haccp'
   | 'artikel' 
+  | 'kasse'
   | 'bestand' 
   | 'betrieb'
   | 'auswertungen' 
@@ -53,6 +55,7 @@ export const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: React.FC<{ clas
   { id: 'scan', label: 'Scan-Tool', icon: ScanLine },
   { id: 'haccp', label: 'HACCP-Checkliste', icon: ShieldCheck },
   { id: 'artikel', label: 'Artikelstamm', icon: Database },
+  { id: 'kasse', label: 'Kasse', icon: Receipt },
   { id: 'bestand', label: 'Bestandskonto', icon: History },
   { id: 'betrieb', label: 'Betriebsprofil', icon: Building2 },
   { id: 'auswertungen', label: 'Auswertungen', icon: BarChart3 },
