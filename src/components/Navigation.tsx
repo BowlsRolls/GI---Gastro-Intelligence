@@ -52,7 +52,7 @@ export const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: React.FC<{ clas
   { id: 'uebersicht', label: 'Übersicht', icon: Boxes },
   { id: 'inventur', label: 'Inventur', icon: ClipboardList },
   { id: 'tyw', label: 'TYW (Waste)', icon: Trash2 },
-  { id: 'wareneingang', label: 'Wareneingang', icon: PackageCheck },
+  { id: 'wareneingang', label: 'Scanner', icon: PackageCheck },
   { id: 'scan', label: 'Scan-Tool', icon: ScanLine },
   { id: 'haccp', label: 'HACCP-Checkliste', icon: ShieldCheck },
   { id: 'artikel', label: 'Artikelstamm', icon: Database },

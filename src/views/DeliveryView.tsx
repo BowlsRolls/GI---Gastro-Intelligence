@@ -6,8 +6,9 @@ import { formatGermanDate } from '../utils/formatters';
 import { ErpError, Named, S } from './hirn/shared';
 import { Capture } from './delivery/Capture';
 import { DetailsForm } from './delivery/DetailsForm';
+import { PostPanel } from './delivery/PostPanel';
 import { ReceiptPanel } from './delivery/ReceiptPanel';
-import { Call, Receipt, ReceiptRow, STATUS, Scan, ScanResult, Session } from './delivery/shared';
+import { Call, Kind, Receipt, ReceiptRow, STATUS, Scan, ScanResult, Session } from './delivery/shared';
 
 const STORE = 'gi.hirn.person';
 const stored = (): Session | null => {
@@ -20,7 +21,7 @@ const Alert: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   </div>
 );
 
-/** Wareneingang: Lieferschein scannen, prüfen, buchen. Gebucht wird im ERP-Hirn. */
+/** Scanner: Lieferscheine prüfen und buchen, Post erkennen und ablegen. Gespeichert wird im ERP-Hirn. */
 export const DeliveryView: React.FC = () => {
   const { authFetch } = useApp();
   const { getFreshToken } = useAuth();
@@ -29,16 +30,21 @@ export const DeliveryView: React.FC = () => {
   const [location, setLocation] = useState('');
   const [rows, setRows] = useState<ReceiptRow[] | null>(null);
   const [scans, setScans] = useState<Scan[]>([]);
+  const [filed, setFiled] = useState<Scan[]>([]);
+  const [kinds, setKinds] = useState<Kind[]>([]);
+  const [search, setSearch] = useState('');
+  const [asPost, setAsPost] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [result, setResult] = useState<ScanResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const token = session?.token;
+  const owner = session?.user.role === 'owner';
 
   const signOut = useCallback((message: string | null = null) => {
     localStorage.removeItem(STORE);
-    setSession(null); setReceipt(null); setResult(null); setRows(null); setInfo(null); setError(message);
+    setSession(null); setReceipt(null); setResult(null); setRows(null); setScans([]); setFiled([]); setInfo(null); setError(message);
   }, []);
   const call: Call = useCallback(async (path, options = {}) => {
     try {
@@ -68,9 +74,20 @@ export const DeliveryView: React.FC = () => {
   }, [call, token, location]);
   useEffect(() => { reload(); }, [reload]);
 
+  // Post sehen nur Inhaber. Die Suche wartet kurz, bis fertig getippt ist
+  useEffect(() => {
+    if (!token || !owner || !location || result || receipt) return;
+    let live = true;
+    const t = setTimeout(() => {
+      Promise.all([call<Scan[]>(`/scans?location=${encodeURIComponent(location)}&filed_only=true&limit=${search ? 50 : 5}&q=${encodeURIComponent(search)}`),
+        call<Kind[]>('/scans/meta/kinds')]).then(([s, k]) => { if (live) { setFiled(s); setKinds(k); } }).catch((e) => live && setError(e.message));
+    }, search ? 300 : 0);
+    return () => { live = false; clearTimeout(t); };
+  }, [call, token, owner, location, search, result, receipt]);
+
   const take = useCallback((r: ScanResult) => {
-    setError(null);
-    setInfo(r.receipt && r.already_scanned ? 'Dieser Lieferschein war schon gescannt. Hier ist er.' : null);
+    setError(null); setAsPost(false);
+    setInfo(r.receipt && r.already_scanned ? 'Dieser Lieferschein war schon gescannt. Hier ist er.' : r.already_scanned ? 'Dieses Foto war schon da.' : null);
     setReceipt(r.receipt); setResult(r.receipt ? null : r);
     window.scrollTo({ top: 0 });
   }, []);
@@ -119,11 +136,23 @@ export const DeliveryView: React.FC = () => {
       </button>
     </li>
   );
+  const kindName = (code: string | null) => kinds.find((k) => k.code === code)?.name || 'Post';
+  const scanRow = (s: Scan, text: string) => (
+    <li key={`s${s.id}`}>
+      <button type="button" disabled={busy} onClick={() => complete(s.id, {})} className={`${S.card} w-full min-h-[56px] p-3 flex items-center gap-3 text-left cursor-pointer hover:bg-[#202024]`}>
+        <span className="flex-1 min-w-0">
+          <span className="block font-bold text-[#f2efeb] truncate">{s.filing?.sender || s.supplier_name || 'Dokument ohne Angaben'}</span>
+          <span className={`block text-sm truncate ${S.muted}`}>{formatGermanDate(s.filing?.document_date || s.created_at.slice(0, 10))} · {text}</span>
+        </span>
+        <ChevronRight className="h-5 w-5 shrink-0 opacity-60" />
+      </button>
+    </li>
+  );
 
   return (
     <div className="mx-auto max-w-2xl space-y-5 pb-28">
       <header className="flex flex-wrap items-end justify-between gap-3">
-        <h1 className="font-display text-3xl font-extrabold tracking-tight text-[#f2efeb]">Wareneingang</h1>
+        <h1 className="font-display text-3xl font-extrabold tracking-tight text-[#f2efeb]">Scanner</h1>
         {session && (
           <p className={`text-sm ${S.muted}`}>{session.user.name} · <button type="button" className="underline min-h-[44px] cursor-pointer"
             onClick={() => { call('/person/logout', { method: 'POST', body: '{}' }).catch(() => undefined); signOut(); }}>wechseln</button></p>
@@ -136,6 +165,9 @@ export const DeliveryView: React.FC = () => {
         : !locations ? (!error && <Loader2 className="h-6 w-6 animate-spin text-[#10b981]" aria-label="Lädt" />)
         : receipt ? (
           <ReceiptPanel key={receipt.id} receipt={receipt} person={session.user} call={call} openFile={openFile} onChange={setReceipt} onScan={take} onClose={home} />
+        ) : result && owner && (q?.code === 'post' || asPost) ? (
+          <PostPanel key={result.scan.id} scan={result.scan} call={call} openFile={openFile} onClose={home} onDiscard={() => discard(result.scan.id)}
+            onGoods={q?.code === 'post' ? () => complete(result.scan.id, { as_delivery_note: true }) : undefined} />
         ) : result && q ? (
           <section className={`${S.card} p-4 sm:p-5 space-y-4`}>
             {result.scan.error && <p className="text-sm text-amber-200">{result.scan.error} Das Foto ist gesichert.</p>}
@@ -153,11 +185,12 @@ export const DeliveryView: React.FC = () => {
               <button type="button" className={`${S.primary} w-full`} disabled={busy} onClick={() => complete(result.scan.id, {
                 confirm_not_duplicate: true, supplier_id: q.supplier_id, delivery_date: q.delivery_date, ...(q.delivery_note_number ? { delivery_note_number: q.delivery_note_number } : {}) })}>Ja, eine andere Lieferung</button>
             )}
-            {q.code === 'not_a_delivery_note' && <button type="button" className={`${S.ghost} w-full`} disabled={busy} onClick={() => complete(result.scan.id, { as_delivery_note: true })}>Die Ware kam damit, trotzdem erfassen</button>}
+            {owner && q.code === 'details_required' && <button type="button" className={`${S.ghost} w-full`} disabled={busy} onClick={() => setAsPost(true)}>Das ist kein Lieferschein</button>}
+            {q.code === 'post' && <button type="button" className={`${S.ghost} w-full`} disabled={busy} onClick={() => complete(result.scan.id, { as_delivery_note: true })}>Die Ware kam damit, trotzdem erfassen</button>}
             <div className="flex flex-wrap gap-2">
               <button type="button" className={`${S.ghost} flex-1`} onClick={home}>Zurück</button>
               <button type="button" className={S.ghost} onClick={() => openFile(result.scan.id)}>Original ansehen</button>
-              {result.scan.status !== 'filed' && <button type="button" className={`${S.ghost} !text-red-300`} disabled={busy} onClick={() => discard(result.scan.id)}>Verwerfen</button>}
+              {q.code !== 'post' && <button type="button" className={`${S.ghost} !text-red-300`} disabled={busy} onClick={() => discard(result.scan.id)}>Verwerfen</button>}
             </div>
           </section>
         ) : (
@@ -168,27 +201,25 @@ export const DeliveryView: React.FC = () => {
                 <select id="loc" className={S.input} value={location} onChange={(e) => setLocation(e.target.value)}>{locations.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}</select>
               </div>
             )}
-            <Capture busy={busy} onSend={send} />
+            <Capture busy={busy} label={owner ? 'Dokument fotografieren' : 'Lieferschein fotografieren'} onSend={send} />
             {(pending.length > 0 || scans.length > 0) && (
               <section className="space-y-2">
                 <h2 className="font-bold text-[#f2efeb]">Noch zu erledigen</h2>
                 <ul className="space-y-2">
-                  {scans.map((s) => (
-                    <li key={`s${s.id}`}>
-                      <button type="button" disabled={busy} onClick={() => complete(s.id, {})} className={`${S.card} w-full min-h-[56px] p-3 flex items-center gap-3 text-left cursor-pointer hover:bg-[#202024]`}>
-                        <span className="flex-1 min-w-0">
-                          <span className="block font-bold text-[#f2efeb] truncate">{s.supplier_name || 'Beleg ohne Angaben'}</span>
-                          <span className={`block text-sm ${S.muted}`}>{formatGermanDate(s.created_at.slice(0, 10))} · {s.status === 'new' ? 'Noch nicht gelesen' : 'Angaben fehlen'}</span>
-                        </span>
-                        <ChevronRight className="h-5 w-5 shrink-0 opacity-60" />
-                      </button>
-                    </li>
-                  ))}
+                  {scans.map((s) => scanRow(s, s.status === 'new' ? 'Noch nicht gelesen' : s.filing ? `${kindName(s.document_kind)}, noch ablegen` : 'Angaben fehlen'))}
                   {pending.map(row)}
                 </ul>
               </section>
             )}
             {done.length > 0 && <section className="space-y-2"><h2 className="font-bold text-[#f2efeb]">Zuletzt gebucht</h2><ul className="space-y-2">{done.map(row)}</ul></section>}
+            {owner && (filed.length > 0 || search) && (
+              <section className="space-y-2">
+                <h2 className="font-bold text-[#f2efeb]">Abgelegte Post</h2>
+                <input type="search" aria-label="Post suchen" placeholder="Absender, Thema oder Nummer suchen" className={S.input} value={search} onChange={(e) => setSearch(e.target.value)} />
+                <ul className="space-y-2">{filed.map((s) => scanRow(s, `${kindName(s.document_kind)}${s.filing?.title ? ` · ${s.filing.title}` : ''}`))}</ul>
+                {search && filed.length === 0 && <p className={`text-sm ${S.muted}`}>Nichts gefunden.</p>}
+              </section>
+            )}
           </>
         )}
     </div>
@@ -210,7 +241,7 @@ const Login: React.FC<{ authFetch: (url: string, options?: RequestInit) => Promi
   };
   return (
     <form onSubmit={submit} className={`${S.card} p-4 sm:p-5 space-y-4`}>
-      <p className="text-[#f2efeb]">Wer nimmt die Ware an?</p>
+      <p className="text-[#f2efeb]">Wer scannt?</p>
       <div><label className={S.label} htmlFor="p-name">Name</label><input id="p-name" autoComplete="username" required className={S.input} value={name} onChange={(e) => setName(e.target.value)} /></div>
       <div><label className={S.label} htmlFor="p-pw">Passwort</label><input id="p-pw" type="password" autoComplete="current-password" required className={S.input} value={password} onChange={(e) => setPassword(e.target.value)} /></div>
       {error && <Alert>{error}</Alert>}

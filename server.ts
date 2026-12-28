@@ -506,6 +506,7 @@ Antworte stets professionell, freundlich, präzise und praxisnah auf Deutsch. Ha
     const text = await r.text();
     // 401 vom Hirn heißt: Person neu anmelden, nicht das Google-Konto. Eigener Code, damit die Seite das unterscheidet.
     if (r.status === 401) return res.status(401).json({ code: "person_login", error: path === "/auth/login" ? JSON.parse(text).detail : "Bitte neu anmelden." });
+    if (r.status === 204) return res.json({});
     return res.status(r.status).type("application/json").send(text || "{}");
   };
   const json = (method: string, body: unknown = {}): RequestInit => ({ method, body: JSON.stringify(body) });
@@ -549,7 +550,7 @@ Antworte stets professionell, freundlich, präzise und praxisnah auf Deutsch. Ha
     personSend(req, res, `/goods-receipts/${req.params.id}/cancel`, json("POST", pickBody(req.body, ["reason"]))));
 
   app.get(sc, ...erp, queryLocation, (req: AuthRequest, res: express.Response) =>
-    personSend(req, res, `/scans?${pickQuery(req.query, ["location", "open_only", "limit"])}`));
+    personSend(req, res, `/scans?${pickQuery(req.query, ["location", "open_only", "filed_only", "kind", "q", "limit"])}`));
   // Der Standort steht in der Adresse, damit er hier geprüft wird, und wird dann ins Formular geschrieben
   app.post(sc, ...erp, queryLocation, express.raw({ type: "multipart/form-data", limit: "21mb" }), async (req: AuthRequest, res: express.Response) => {
     let form: FormData;
@@ -576,6 +577,20 @@ Antworte stets professionell, freundlich, präzise und praxisnah auf Deutsch. Ha
     if (!r.ok) return res.status(r.status).type("application/json").send(await r.text());
     return res.type("application/pdf").send(Buffer.from(await r.arrayBuffer()));
   });
+  // Post: ablegen und weiterleiten. Dass das nur Inhaber dürfen, prüft das Hirn
+  app.get(`${sc}/meta/kinds`, ...erp, (req: AuthRequest, res: express.Response) => personSend(req, res, "/scans/meta/kinds"));
+  app.get(`${sc}/:id(\\d+)/filing`, ...erp, ownLocation("scans"), (req: AuthRequest, res: express.Response) =>
+    personSend(req, res, `/scans/${req.params.id}/filing`));
+  app.post(`${sc}/:id(\\d+)/filing`, ...erp, ownLocation("scans"), (req: AuthRequest, res: express.Response) =>
+    personSend(req, res, `/scans/${req.params.id}/filing`, json("POST", pickBody(req.body, ["document_kind", "sender", "document_date",
+      "for_business", "title", "number", "amount_gross", "due_date", "payment", "confirm_not_duplicate"]))));
+  app.post(`${sc}/:id(\\d+)/mails`, ...erp, ownLocation("scans"), (req: AuthRequest, res: express.Response) =>
+    personSend(req, res, `/scans/${req.params.id}/mails`, json("POST", pickBody(req.body, ["recipient_id", "reason"]))));
+  app.get("/api/erp/scan-recipients", ...erp, (req: AuthRequest, res: express.Response) => personSend(req, res, "/scan-recipients"));
+  app.post("/api/erp/scan-recipients", ...erp, (req: AuthRequest, res: express.Response) =>
+    personSend(req, res, "/scan-recipients", json("POST", pickBody(req.body, ["name", "email"]))));
+  app.delete("/api/erp/scan-recipients/:id(\\d+)", ...erp, (req: AuthRequest, res: express.Response) =>
+    personSend(req, res, `/scan-recipients/${req.params.id}`, { method: "DELETE" }));
   // Zu große Fotos meldet express als Fehler; daraus wird ein verständlicher Satz
   app.use(sc, (err: any, _req: express.Request, res: express.Response, next: express.NextFunction) =>
     err?.type === "entity.too.large" ? res.status(413).json({ error: "Die Fotos sind zusammen zu groß. Bitte weniger Seiten auf einmal." }) : next(err));

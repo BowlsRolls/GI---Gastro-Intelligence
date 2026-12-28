@@ -6,7 +6,7 @@ import { shrink } from './shared';
 const MAX_PAGES = 10;
 
 /** Seiten fotografieren oder Datei wählen, dann alles zusammen auslesen lassen */
-export const Capture: React.FC<{ busy: boolean; onSend: (files: File[]) => Promise<boolean> }> = ({ busy, onSend }) => {
+export const Capture: React.FC<{ busy: boolean; label: string; onSend: (files: File[]) => Promise<boolean> }> = ({ busy, label, onSend }) => {
   const [pages, setPages] = useState<{ file: File; url: string | null }[]>([]);
   const [preparing, setPreparing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -23,7 +23,7 @@ export const Capture: React.FC<{ busy: boolean; onSend: (files: File[]) => Promi
     setProblem(null);
     const pdf = files.some((f) => f.type === 'application/pdf') || pages.some((p) => p.file.type === 'application/pdf');
     if (pdf && files.length + pages.length > 1) return setProblem('Bitte entweder ein PDF oder Fotos wählen.');
-    if (files.length + pages.length > MAX_PAGES) return setProblem(`Höchstens ${MAX_PAGES} Seiten je Lieferschein.`);
+    if (files.length + pages.length > MAX_PAGES) return setProblem(`Höchstens ${MAX_PAGES} Seiten je Dokument.`);
     setPreparing(true);
     const ready: File[] = [];
     for (const f of files) ready.push(await shrink(f));      // nacheinander, damit das Handy nicht ausgeht
@@ -42,7 +42,7 @@ export const Capture: React.FC<{ busy: boolean; onSend: (files: File[]) => Promi
   };
 
   return (
-    <section className={`${S.card} p-4 sm:p-5 space-y-4`} aria-label="Lieferschein scannen">
+    <section className={`${S.card} p-4 sm:p-5 space-y-4`} aria-label="Dokument scannen">
       <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" data-testid="camera" onChange={(e) => add(e.target.files, e.target)} />
       <input ref={picker} type="file" accept="image/*,application/pdf" multiple className="hidden" data-testid="picker" onChange={(e) => add(e.target.files, e.target)} />
       {pages.length > 0 && (
@@ -65,7 +65,7 @@ export const Capture: React.FC<{ busy: boolean; onSend: (files: File[]) => Promi
       {pages.length === 0 ? (
         <div className="space-y-2">
           <button type="button" className={`${S.primary} w-full !min-h-[64px] !text-base`} disabled={preparing || busy} onClick={() => camera.current?.click()}>
-            {preparing ? <Loader2 className="h-5 w-5 animate-spin" /> : <Camera className="h-5 w-5" />}Lieferschein fotografieren
+            {preparing ? <Loader2 className="h-5 w-5 animate-spin" /> : <Camera className="h-5 w-5" />}{label}
           </button>
           <button type="button" className={`${S.ghost} w-full`} disabled={preparing || busy} onClick={() => picker.current?.click()}><FileUp className="h-4 w-4" />Foto oder PDF auswählen</button>
         </div>

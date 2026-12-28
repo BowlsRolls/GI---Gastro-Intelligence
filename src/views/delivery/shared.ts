@@ -1,4 +1,4 @@
-// Typen und Helfer für den Wareneingang (/api/erp/scans und /api/erp/goods-receipts)
+// Typen und Helfer für Scanner und Wareneingang (/api/erp/scans und /api/erp/goods-receipts)
 import { Num } from '../hirn/shared';
 
 export interface Person { id: number; name: string; role: 'owner' | 'staff' }
@@ -20,10 +20,25 @@ export interface ReceiptRow {
 }
 export interface Scan {
   id: number; status: 'new' | 'read' | 'done' | 'filed' | 'discarded'; document_kind: string | null; error: string | null;
-  supplier_name: string | null; created_at: string; notes: string[];
+  supplier_name: string | null; created_at: string; notes: string[]; receipt_id: number | null; filing: Filing | null;
 }
+/** Angaben zur Post: erst Vorschlag der Erkennung, nach dem Ablegen die bestätigten */
+export interface Filing {
+  document_kind: string; sender: string | null; title: string | null; document_date: string | null; number: string | null;
+  amount_gross: Num | null; due_date: string | null; for_business: boolean | null; payment: string | null;
+}
+export interface FilingState extends Scan {
+  filed_at: string | null; file_path: string; mail_enabled: boolean;
+  handover: 'off' | 'pending' | 'done' | 'known' | 'check' | null; handover_note: string | null;
+  mails: { id: number; name: string; status: 'queued' | 'sending' | 'sent' | 'failed' | 'unclear'; error: string | null }[];
+}
+export interface Kind { code: string; name: string; folder: string }
+export interface Recipient { id: number; name: string; email: string }
+export const PAYMENT: [string, string][] = [
+  ['transfer', 'Überweisen'], ['debit', 'Wird abgebucht'], ['paid', 'Schon bezahlt'], ['cash', 'Bar aus der Kasse'],
+];
 export interface Question {
-  code: 'details_required' | 'not_a_delivery_note' | 'duplicate_receipt' | 'possible_duplicate'; detail: string;
+  code: 'details_required' | 'post' | 'duplicate_receipt' | 'possible_duplicate'; detail: string;
   missing?: string[]; supplier_id?: number | null; suppliers?: { id: number; name: string }[];
   delivery_date?: string | null; delivery_note_number?: string | null; receipt_id?: number;
 }
