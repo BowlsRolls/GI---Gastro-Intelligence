@@ -6,6 +6,7 @@ import {
   ClipboardList, 
   Trash2, 
   ScanLine, 
+  PackageCheck,
   Database, 
   History, 
   BarChart3, 
@@ -27,6 +28,7 @@ export type NavTab =
   | 'uebersicht' 
   | 'inventur' 
   | 'tyw' 
+  | 'wareneingang'
   | 'scan' 
   | 'haccp'
   | 'artikel' 
@@ -50,6 +52,7 @@ export const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: React.FC<{ clas
   { id: 'uebersicht', label: 'Übersicht', icon: Boxes },
   { id: 'inventur', label: 'Inventur', icon: ClipboardList },
   { id: 'tyw', label: 'TYW (Waste)', icon: Trash2 },
+  { id: 'wareneingang', label: 'Scanner', icon: PackageCheck },
   { id: 'scan', label: 'Scan-Tool', icon: ScanLine },
   { id: 'haccp', label: 'HACCP-Checkliste', icon: ShieldCheck },
   { id: 'artikel', label: 'Artikelstamm', icon: Database },
