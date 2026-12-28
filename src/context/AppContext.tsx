@@ -195,7 +195,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const headers = new Headers(options.headers || {});
     headers.set('Authorization', `Bearer ${token}`);
-    if (options.body && !headers.has('Content-Type')) {
+    // Bei Dateien (FormData) setzt der Browser den Typ selbst
+    if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
     }
     const res = await fetch(url, { ...options, headers });
@@ -205,7 +206,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const detail = typeof errBody.detail === 'string' ? errBody.detail : undefined;
       // code und warnings braucht die Artikelpflege für Rückfragen ("Trotzdem speichern")
       throw Object.assign(new Error(errBody.error || detail || `Anfrage fehlgeschlagen (${res.status})`), {
-        code: errBody.code, warnings: errBody.warnings,
+        code: errBody.code, warnings: errBody.warnings, data: errBody,
       });
     }
     return res.json();

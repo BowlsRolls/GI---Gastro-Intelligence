@@ -514,6 +514,112 @@ Antworte stets professionell, freundlich, präzise und praxisnah auf Deutsch. Ha
   app.patch(`${am}/:id(\\d+)/variants/:vid(\\d+)`, ...editor,
     sendArticle("PATCH", "/:id/variants/:vid", [...variantFields, "is_active", "updated_at", "confirm"]));
 
+  // --- Wareneingang mit Scanner ---
+  // Hier bucht immer eine Person: Sie meldet sich mit Name und Passwort am Hirn an. Ihr Token kommt je Anfrage im
+  // Kopf X-Hirn-Person mit und gilt nur zusammen mit ERP_APP_API_KEY (im Hirn: APP_API_KEYS). Rechte prüft das Hirn.
+  const personFetch = async (req: AuthRequest, res: express.Response, path: string, init: RequestInit = {}) => {
+    const base = process.env.ERP_BASE_URL?.replace(/\/$/, "");
+    const key = process.env.ERP_APP_API_KEY;
+    if (!base || !key) {
+      res.status(503).json({ error: "Der Scanner ist noch nicht eingerichtet (ERP_APP_API_KEY fehlt)." });
+      return null;
+    }
+    const headers: Record<string, string> = { "X-API-Key": key };
+    const token = req.header("X-Hirn-Person");
+    const idem = req.header("Idempotency-Key");
+    if (token) headers["X-User-Token"] = token;
+    if (idem) headers["Idempotency-Key"] = idem;
+    if (typeof init.body === "string") headers["Content-Type"] = "application/json";
+    try {
+      return await fetch(`${base}/api/v1${path}`, { ...init, headers, signal: init.signal || AbortSignal.timeout(20000) });
+    } catch (error: any) {
+      console.error("ERP-Hirn nicht erreichbar:", error?.message);
+      res.status(error?.name === "TimeoutError" ? 504 : 503).json({ error: error?.name === "TimeoutError"
+        ? "Das Hirn braucht zu lange. Der Beleg ist vermutlich gesichert, bitte die Seite neu laden."
+        : "ERP-Hirn nicht erreichbar." });
+      return null;
+    }
+  };
+  const personSend = async (req: AuthRequest, res: express.Response, path: string, init: RequestInit = {}) => {
+    const r = await personFetch(req, res, path, init);
+    if (!r) return;
+    const text = await r.text();
+    // 401 vom Hirn heißt: Person neu anmelden, nicht das Google-Konto. Eigener Code, damit die Seite das unterscheidet.
+    if (r.status === 401) return res.status(401).json({ code: "person_login", error: path === "/auth/login" ? JSON.parse(text).detail : "Bitte neu anmelden." });
+    return res.status(r.status).type("application/json").send(text || "{}");
+  };
+  const json = (method: string, body: unknown = {}): RequestInit => ({ method, body: JSON.stringify(body) });
+  const queryLocation = (req: AuthRequest, res: express.Response, next: express.NextFunction) =>
+    locationAllowed(req, req.query.location) ? next() : forbiddenLocation(res);
+  // Einzelne Belege: erst nachsehen, zu welchem Standort sie gehören
+  const ownLocation = (kind: "goods-receipts" | "scans") => async (req: AuthRequest, res: express.Response, next: express.NextFunction) => {
+    const r = await personFetch(req, res, `/${kind}/${req.params.id}`);
+    if (!r) return;
+    if (r.status === 401) return res.status(401).json({ code: "person_login", error: "Bitte neu anmelden." });
+    if (!r.ok) return res.status(r.status).type("application/json").send(await r.text());
+    return locationAllowed(req, (await r.json()).location) ? next() : forbiddenLocation(res);
+  };
+  const erp = [requireAuth, requireErp];
+  const gr = "/api/erp/goods-receipts";
+  const sc = "/api/erp/scans";
+
+  app.post("/api/erp/person/login", ...erp, (req: AuthRequest, res: express.Response) =>
+    personSend(req, res, "/auth/login", json("POST", pickBody(req.body, ["name", "password"]))));
+  app.post("/api/erp/person/logout", ...erp, (req: AuthRequest, res: express.Response) => personSend(req, res, "/auth/logout", json("POST")));
+  app.get("/api/erp/suppliers", ...erp, (req: AuthRequest, res: express.Response) => personSend(req, res, "/suppliers"));
+
+  app.get(gr, ...erp, queryLocation, (req: AuthRequest, res: express.Response) =>
+    personSend(req, res, `/goods-receipts?${pickQuery(req.query, ["location", "status", "limit"])}`));
+  app.get(`${gr}/:id(\\d+)`, ...erp, ownLocation("goods-receipts"), (req: AuthRequest, res: express.Response) =>
+    personSend(req, res, `/goods-receipts/${req.params.id}`));
+  app.patch(`${gr}/:id(\\d+)`, ...erp, ownLocation("goods-receipts"), (req: AuthRequest, res: express.Response) =>
+    personSend(req, res, `/goods-receipts/${req.params.id}`,
+      json("PATCH", pickBody(req.body, ["delivery_note_number", "delivery_date", "confirm_not_duplicate"]))));
+  app.post(`${gr}/:id(\\d+)/lines`, ...erp, ownLocation("goods-receipts"), (req: AuthRequest, res: express.Response) =>
+    personSend(req, res, `/goods-receipts/${req.params.id}/lines`, json("POST", pickBody(req.body, ["article_id", "qty", "unit"]))));
+  app.patch(`${gr}/:id(\\d+)/lines/:line(\\d+)`, ...erp, ownLocation("goods-receipts"), (req: AuthRequest, res: express.Response) =>
+    personSend(req, res, `/goods-receipts/${req.params.id}/lines/${req.params.line}`,
+      json("PATCH", pickBody(req.body, ["action", "qty", "article_id", "base_qty_per_unit", "line_type", "manual_unit_value"]))));
+  app.get(`${gr}/:id(\\d+)/lines/:line(\\d+)/candidates`, ...erp, ownLocation("goods-receipts"), (req: AuthRequest, res: express.Response) =>
+    personSend(req, res, `/goods-receipts/${req.params.id}/lines/${req.params.line}/candidates?${pickQuery(req.query, ["article_id"])}`));
+  app.post(`${gr}/:id(\\d+)/post`, ...erp, ownLocation("goods-receipts"), (req: AuthRequest, res: express.Response) =>
+    personSend(req, res, `/goods-receipts/${req.params.id}/post`,
+      json("POST", pickBody(req.body, ["counted_in_inventory", "correction_qty", "confirm_not_booked"]))));
+  app.post(`${gr}/:id(\\d+)/cancel`, ...erp, ownLocation("goods-receipts"), (req: AuthRequest, res: express.Response) =>
+    personSend(req, res, `/goods-receipts/${req.params.id}/cancel`, json("POST", pickBody(req.body, ["reason"]))));
+
+  app.get(sc, ...erp, queryLocation, (req: AuthRequest, res: express.Response) =>
+    personSend(req, res, `/scans?${pickQuery(req.query, ["location", "open_only", "limit"])}`));
+  // Der Standort steht in der Adresse, damit er hier geprüft wird, und wird dann ins Formular geschrieben
+  app.post(sc, ...erp, queryLocation, express.raw({ type: "multipart/form-data", limit: "21mb" }), async (req: AuthRequest, res: express.Response) => {
+    let form: FormData;
+    try {
+      const sent = await new Response(req.body as any, { headers: { "Content-Type": req.header("Content-Type") || "" } }).formData();
+      form = new FormData();
+      for (const f of sent.getAll("files")) form.append("files", f as any);
+      form.set("location", String(req.query.location));
+    } catch {
+      return res.status(400).json({ error: "Bitte ein Foto oder ein PDF auswählen." });
+    }
+    return personSend(req, res, "/scans", { method: "POST", body: form, signal: AbortSignal.timeout(280000) });
+  });
+  app.post(`${sc}/:id(\\d+)/read`, ...erp, ownLocation("scans"), (req: AuthRequest, res: express.Response) =>
+    personSend(req, res, `/scans/${req.params.id}/read`, { ...json("POST"), signal: AbortSignal.timeout(280000) }));
+  app.post(`${sc}/:id(\\d+)/receipt`, ...erp, ownLocation("scans"), (req: AuthRequest, res: express.Response) =>
+    personSend(req, res, `/scans/${req.params.id}/receipt`, json("POST",
+      pickBody(req.body, ["supplier_id", "delivery_note_number", "delivery_date", "confirm_not_duplicate", "as_delivery_note"]))));
+  app.post(`${sc}/:id(\\d+)/discard`, ...erp, ownLocation("scans"), (req: AuthRequest, res: express.Response) =>
+    personSend(req, res, `/scans/${req.params.id}/discard`, json("POST")));
+  app.get(`${sc}/:id(\\d+)/file`, ...erp, ownLocation("scans"), async (req: AuthRequest, res: express.Response) => {
+    const r = await personFetch(req, res, `/scans/${req.params.id}/file`);
+    if (!r) return;
+    if (!r.ok) return res.status(r.status).type("application/json").send(await r.text());
+    return res.type("application/pdf").send(Buffer.from(await r.arrayBuffer()));
+  });
+  // Zu große Fotos meldet express als Fehler; daraus wird ein verständlicher Satz
+  app.use(sc, (err: any, _req: express.Request, res: express.Response, next: express.NextFunction) =>
+    err?.type === "entity.too.large" ? res.status(413).json({ error: "Die Fotos sind zusammen zu groß. Bitte weniger Seiten auf einmal." }) : next(err));
+
   app.put("/api/workspace/documents", requireAuth, async (req: AuthRequest, res) => {
     try {
       const dbUser = await resolveDbUser(req);

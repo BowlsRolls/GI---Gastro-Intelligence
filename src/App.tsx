@@ -10,6 +10,7 @@ import { UniversalImportModal, ImportCategory } from './components/UniversalImpo
 import { OverviewView } from './views/OverviewView';
 import { InventoryView } from './views/InventoryView';
 import { WasteView } from './views/WasteView';
+import { DeliveryView } from './views/DeliveryView';
 import { ScanView } from './views/ScanView';
 import { ItemMasterView } from './views/ItemMasterView';
 import { HirnArticlesView } from './views/HirnArticlesView';
@@ -138,6 +139,8 @@ function MainApp() {
             />
           )}
 
+          {currentTab === 'wareneingang' && <DeliveryView />}
+
           {currentTab === 'scan' && (
             <ScanView
               onOpenImport={handleOpenImport}
@@ -179,7 +182,7 @@ function MainApp() {
       </main>
 
       {/* Floating Gastro-Copilot FAB (Variation 2 Light-Ink Pill Action) */}
-      {!isLandscapeSimulation && (
+      {!isLandscapeSimulation && currentTab !== 'wareneingang' && (
         <button
           type="button"
           onClick={() => handleOpenChat('Schnellzugriff')}

@@ -32,7 +32,7 @@ export interface Suggestion {
   new_article: { name: string; category: string; base_unit: string; base_qty_per_invoice_unit: Num | null; read_from: string | null };
 }
 /** Fehler aus authFetch; code und warnings kommen vom Hirn */
-export interface ErpError extends Error { code?: string; warnings?: string[] }
+export interface ErpError extends Error { code?: string; warnings?: string[]; data?: any }
 export type AuthFetch = (url: string, options?: RequestInit) => Promise<any>;
 
 export const API = '/api/erp/article-master';
