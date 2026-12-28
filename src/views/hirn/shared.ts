@@ -31,11 +31,28 @@ export interface Suggestion {
     last_price: Num | null; base_qty_per_invoice_unit: Num | null }[];
   new_article: { name: string; category: string; base_unit: string; base_qty_per_invoice_unit: Num | null; read_from: string | null };
 }
+export interface RecipeRow {
+  article_id: number; external_code: string | null; name: string; kind: 'stock' | 'prepared'; is_active: boolean; base_unit: string;
+  type: 'dish' | 'preparation'; status: 'approved' | 'draft' | 'none'; has_draft: boolean; is_estimate: boolean; problems: string[];
+}
+export interface RecipeVersion {
+  id: number; status: string; output_qty: Num; output_unit: string; is_estimate: boolean; note: string | null;
+  saved_by: string | null; saved_at: string; cost: Num | null; cost_per_base_unit: Num | null;
+  lines: { article_id: number; name: string; qty: Num; unit: string; is_swappable: boolean; note: string | null; cost: Num | null }[];
+  problems: { article_id: number; problem: string; detail: string }[];
+}
+export interface RecipeDetail {
+  article_id: number; external_code: string | null; name: string; kind: 'stock' | 'prepared'; is_active: boolean; base_unit: string;
+  type: 'dish' | 'preparation'; seen_version_id: number | null; approved: RecipeVersion | null; draft: RecipeVersion | null;
+  history: { id: number; status: string; saved_by: string | null; saved_at: string }[];
+  used_in: { article_id: number; name: string }[];
+}
 /** Fehler aus authFetch; code und warnings kommen vom Hirn */
 export interface ErpError extends Error { code?: string; warnings?: string[] }
 export type AuthFetch = (url: string, options?: RequestInit) => Promise<any>;
 
 export const API = '/api/erp/article-master';
+export const RECIPES = '/api/erp/recipes';
 
 /** Deutsche Eingabe lesen: "2,5", "1.000", "0.25". Leer oder ungültig = null */
 export function parseQty(text: string): number | null {

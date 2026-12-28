@@ -421,13 +421,14 @@ Antworte stets professionell, freundlich, präzise und praxisnah auf Deutsch. Ha
       const r = await fetch(`${base.replace(/\/$/, "")}/api/v1${pathAndQuery}`, {
         ...init,
         headers: { "X-API-Key": key, "Content-Type": "application/json", ...((init.headers as Record<string, string>) || {}) },
-        signal: AbortSignal.timeout(10000),
+        signal: init.signal || AbortSignal.timeout(10000),
       });
       const text = await r.text();
       if (transform && r.ok) return res.status(r.status).json(transform(JSON.parse(text)));
       return res.status(r.status).type("application/json").send(text || "{}");
     } catch (error: any) {
       console.error("ERP-Hirn nicht erreichbar:", error?.message);
+      if (error?.name === "TimeoutError") return res.status(504).json({ error: "Das ERP-Hirn braucht zu lange. Bitte in ein paar Minuten die Seite neu laden und nachsehen." });
       return res.status(503).json({ error: "ERP-Hirn nicht erreichbar." });
     }
   };
@@ -486,11 +487,11 @@ Antworte stets professionell, freundlich, präzise und praxisnah auf Deutsch. Ha
   const pickBody = (b: any, keys: string[]) =>
     Object.fromEntries(keys.filter((k) => b && b[k] !== undefined).map((k) => [k, b[k]]));
   // changed_by kommt vom angemeldeten Nutzer, nie vom Client
-  const sendArticle = (method: string, path: string, keys: string[]) => (req: AuthRequest, res: express.Response) => {
+  const sendArticle = (method: string, path: string, keys: string[], base = "/article-master") => (req: AuthRequest, res: express.Response) => {
     const target = path.replace(/:(\w+)/g, (_, k) => String(req.params[k]));
     const idem = req.header("Idempotency-Key");
     const body = { ...pickBody(req.body, keys), changed_by: req.user?.name || req.user?.email || req.user?.uid };
-    return erpFetch(res, `/article-master${target}`, {
+    return erpFetch(res, `${base}${target}`, {
       method, body: JSON.stringify(body), headers: idem ? { "Idempotency-Key": idem } : {},
     });
   };
@@ -513,6 +514,28 @@ Antworte stets professionell, freundlich, präzise und praxisnah auf Deutsch. Ha
   app.post(`${am}/:id(\\d+)/variants`, ...editor, sendArticle("POST", "/:id/variants", ["supplier_id", ...variantFields]));
   app.patch(`${am}/:id(\\d+)/variants/:vid(\\d+)`, ...editor,
     sendArticle("PATCH", "/:id/variants/:vid", [...variantFields, "is_active", "updated_at", "confirm"]));
+
+  // Rezepte und Zubereitungen: gleiche Rechte wie die Artikelpflege
+  const rc = "/api/erp/recipes";
+  app.get(rc, requireAuth, requireErp, (_req, res) => erpFetch(res, "/recipes"));
+  app.get(`${rc}/:id(\\d+)`, requireAuth, requireErp, (req, res) => erpFetch(res, `/recipes/${req.params.id}`));
+  app.post(rc, ...editor, sendArticle("POST", "", ["name", "type", "base_unit", "recipe", "confirm"], "/recipes"));
+  app.put(`${rc}/:id(\\d+)`, ...editor, sendArticle("PUT", "/:id",
+    ["output_qty", "output_unit", "is_estimate", "note", "lines", "approve", "seen_version_id"], "/recipes"));
+
+  // Kassenexport: Dateien gehen unverändert ans Hirn. Standort und Probelauf stehen in der Adresse, damit der
+  // Standort hier geprüft wird. Buchen ändert den Bestand, deshalb gleiche Rechte wie die Artikelpflege.
+  const posLocation = (req: AuthRequest, res: express.Response, next: express.NextFunction) =>
+    locationAllowed(req, req.query.location) ? next() : forbiddenLocation(res);
+  app.get("/api/erp/pos/status", ...editor, posLocation, (req: AuthRequest, res: express.Response) => erpFetch(res, `/pos/status?${pickQuery(req.query, ["location"])}`));
+  app.get("/api/erp/pos/groups", ...editor, posLocation, (req: AuthRequest, res: express.Response) => erpFetch(res, `/pos/groups?${pickQuery(req.query, ["location"])}`));
+  app.post("/api/erp/pos/exports", ...editor, posLocation, express.raw({ type: "multipart/form-data", limit: "61mb" }),
+    (req: AuthRequest, res: express.Response) => {
+      if (!Buffer.isBuffer(req.body)) return res.status(400).json({ error: "Bitte die Dateien aus der Kasse auswählen." });
+      return erpFetch(res, `/pos/exports?${pickQuery(req.query, ["location", "dry_run"])}`, {
+        method: "POST", body: req.body as any, headers: { "Content-Type": req.header("Content-Type")! }, signal: AbortSignal.timeout(280000),
+      });
+    });
 
   app.put("/api/workspace/documents", requireAuth, async (req: AuthRequest, res) => {
     try {

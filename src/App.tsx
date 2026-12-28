@@ -13,6 +13,7 @@ import { WasteView } from './views/WasteView';
 import { ScanView } from './views/ScanView';
 import { ItemMasterView } from './views/ItemMasterView';
 import { HirnArticlesView } from './views/HirnArticlesView';
+import { PosView } from './views/PosView';
 import { BookingsView } from './views/BookingsView';
 import { BusinessProfileView } from './views/BusinessProfileView';
 import { SettingsView } from './views/SettingsView';
@@ -162,6 +163,8 @@ function MainApp() {
               <ItemMasterView onOpenImport={handleOpenImport} onOpenChat={handleOpenChat} />
             </>
           )}
+
+          {currentTab === 'kasse' && <PosView />}
 
           {currentTab === 'bestand' && <BookingsView />}
 
